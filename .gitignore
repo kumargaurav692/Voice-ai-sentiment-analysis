@@ -18,8 +18,7 @@ sentiment_classes.pkl
 sentiment_label.pkl
 
 # ── Generated Evaluation Plots ────────────────────────────────────────────────
-confusion_matrix.png
-roc_curves.png
+# confusion_matrix.png and roc_curves.png are included in the repo
 
 # ── Python ────────────────────────────────────────────────────────────────────
 __pycache__/
