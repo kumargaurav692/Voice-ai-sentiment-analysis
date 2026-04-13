@@ -7,6 +7,13 @@ from gtts import gTTS
 from audio_recorder_streamlit import audio_recorder
 from dotenv import load_dotenv
 
+# Sentiment — graceful fallback if model not trained yet
+try:
+    from sentiment_utils import predict_sentiment
+    SENTIMENT_AVAILABLE = True
+except Exception:
+    SENTIMENT_AVAILABLE = False
+
 load_dotenv()
 
 HF_TOKEN = os.getenv("HF_TOKEN")
@@ -62,6 +69,16 @@ def autoplay_audio(path: str):
         f'<source src="data:audio/mp3;base64,{data}" type="audio/mp3"></audio>',
         unsafe_allow_html=True,
     )
+
+# ── sentiment helper ─────────────────────────────────────────────────────────
+
+def get_sentiment(text: str):
+    if not SENTIMENT_AVAILABLE:
+        return None
+    try:
+        return predict_sentiment(text)
+    except Exception:
+        return None
 
 # ── page config ───────────────────────────────────────────────────────────────
 
@@ -130,6 +147,11 @@ html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
 .pill-green  { background: rgba(52,211,153,0.2); color: #34d399; border: 1px solid #34d399; }
 .pill-blue   { background: rgba(96,165,250,0.2); color: #60a5fa; border: 1px solid #60a5fa; }
 .pill-purple { background: rgba(167,139,250,0.2); color: #a78bfa; border: 1px solid #a78bfa; }
+.pill-vpos   { background: rgba(34,197,94,0.2);   color: #22c55e; border: 1px solid #22c55e; font-size:0.72rem; padding:2px 10px; border-radius:12px; }
+.pill-pos    { background: rgba(52,211,153,0.15); color: #34d399; border: 1px solid #34d399; font-size:0.72rem; padding:2px 10px; border-radius:12px; }
+.pill-neu    { background: rgba(156,163,175,0.2); color: #9ca3af; border: 1px solid #9ca3af; font-size:0.72rem; padding:2px 10px; border-radius:12px; }
+.pill-neg    { background: rgba(239,68,68,0.15);  color: #f87171; border: 1px solid #f87171; font-size:0.72rem; padding:2px 10px; border-radius:12px; }
+.pill-vneg   { background: rgba(185,28,28,0.2);   color: #dc2626; border: 1px solid #dc2626; font-size:0.72rem; padding:2px 10px; border-radius:12px; }
 
 div[data-testid="stTextInput"] input {
     background: rgba(255,255,255,0.07) !important;
@@ -185,16 +207,54 @@ with st.sidebar:
     st.markdown("---")
     st.markdown("### 🧬 GenAI Stack")
     st.markdown("- **STT**: OpenAI Whisper Large v3\n- **LLM**: Llama 3.1 8B Instruct\n- **TTS**: Google TTS\n- **Infra**: HuggingFace Router API")
+    st.markdown("---")
+    st.markdown("### 🎭 Sentiment Analysis")
+    if SENTIMENT_AVAILABLE:
+        st.success("✅ Model loaded")
+        # live analyser
+        live_text = st.text_area("Analyse any text:", height=80, key="live_sa")
+        if live_text:
+            r = get_sentiment(live_text)
+            if r:
+                color_map = {
+                    "Very Positive": "#22c55e", "Positive": "#34d399",
+                    "Neutral": "#9ca3af", "Negative": "#f87171", "Very Negative": "#dc2626"
+                }
+                icon_map = {
+                    "Very Positive": "😄", "Positive": "😊",
+                    "Neutral": "😐", "Negative": "😞", "Very Negative": "😠"
+                }
+                col = color_map.get(r["label"], "#9ca3af")
+                ico = icon_map.get(r["label"], "😐")
+                st.markdown(f'<b style="color:{col}">{ico} {r["label"]} ({r["confidence"]:.0%})</b>', unsafe_allow_html=True)
+                # show all class scores as a mini bar
+                if "scores" in r:
+                    for cls, score in r["scores"].items():
+                        st.progress(score, text=f"{cls}: {score:.0%}")
+    else:
+        st.warning("⚠️ Run `python train_sentiment.py` first")
 
 # ── chat history ──────────────────────────────────────────────────────────────
 
 chat_container = st.container()
 with chat_container:
     for msg in st.session_state.history:
-        if msg["role"] == "user":
-            st.markdown(f'<div class="chat-bubble-user">🧑 {msg["content"]}</div>', unsafe_allow_html=True)
-        else:
-            st.markdown(f'<div class="chat-bubble-ai">🤖 {msg["content"]}</div>', unsafe_allow_html=True)
+            sentiment_badge = ""
+            if SENTIMENT_AVAILABLE and "sentiment" in msg and msg["sentiment"]:
+                s = msg["sentiment"]
+                pill_map = {
+                    "Very Positive": ("pill-vpos", "😄"),
+                    "Positive":      ("pill-pos",  "😊"),
+                    "Neutral":       ("pill-neu",  "😐"),
+                    "Negative":      ("pill-neg",  "😞"),
+                    "Very Negative": ("pill-vneg", "😠"),
+                }
+                cls, icon = pill_map.get(s["label"], ("pill-neu", "😐"))
+                sentiment_badge = f' <span class="status-pill {cls}">{icon} {s["label"]} {s["confidence"]:.0%}</span>'
+            if msg["role"] == "user":
+                st.markdown(f'<div class="chat-bubble-user">🧑 {msg["content"]}{sentiment_badge}</div>', unsafe_allow_html=True)
+            else:
+                st.markdown(f'<div class="chat-bubble-ai">🤖 {msg["content"]}{sentiment_badge}</div>', unsafe_allow_html=True)
 
 st.divider()
 
@@ -207,7 +267,8 @@ tab1, tab2 = st.tabs(["🎙️ Voice Input", "⌨️ Text Input"])
 def process_input(user_text: str):
     if not user_text.strip():
         return
-    st.session_state.history.append({"role": "user", "content": user_text})
+    user_sentiment = get_sentiment(user_text)
+    st.session_state.history.append({"role": "user", "content": user_text, "sentiment": user_sentiment})
 
     with st.spinner("🧠 Thinking..."):
         try:
@@ -215,7 +276,8 @@ def process_input(user_text: str):
         except Exception as e:
             reply = f"⚠️ LLM error: {e}"
 
-    st.session_state.history.append({"role": "assistant", "content": reply})
+    ai_sentiment = get_sentiment(reply)
+    st.session_state.history.append({"role": "assistant", "content": reply, "sentiment": ai_sentiment})
 
     if st.session_state.tts_enabled:
         try:
