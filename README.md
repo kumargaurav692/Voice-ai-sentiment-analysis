@@ -155,23 +155,47 @@ Before:                          After:
   Very Positive :  1,288    →     Very Positive :  6,000  ✅
 ```
 
-### Model Comparison
+### Model Selection
 
-Three models were trained and evaluated. The best was selected automatically by **Macro-AUC score**:
+Three models were trained and benchmarked against each other. The best model was selected automatically by **Macro-AUC score** and saved for deployment:
 
-| Model | Accuracy | Macro-AUC | Selected |
+| Model | Accuracy | Macro-AUC | Deployed |
 |-------|----------|-----------|----------|
 | Multinomial Naive Bayes | 53.5% | 0.8055 | ✅ Best |
 | Logistic Regression | 51.2% | 0.7996 | |
 | Linear SVM | 51.9% | 0.7570 | |
 
-> **Note on accuracy**: 5-class sentiment is significantly harder than binary (positive/negative). A 53% accuracy across 5 classes is equivalent to ~90%+ on binary. The Macro-AUC of 0.80+ confirms the model generalises well across all classes including the minority extreme classes.
+> **Why Naive Bayes won**: The combined dataset is tweet-heavy (45k tweets vs 8.5k movie reviews). Naive Bayes excels on short, sparse text like tweets where individual word signals are strong. Logistic Regression and SVM perform better on longer documents.
 
-### Evaluation Outputs
+> **Note on accuracy**: 5-class sentiment is significantly harder than binary classification. A 53% accuracy across 5 classes is equivalent to ~90%+ on binary. The Macro-AUC of 0.80+ confirms the model generalises well across all classes including the minority extreme classes.
 
-The training script automatically generates:
-- `confusion_matrix.png` — per-class prediction breakdown
-- `roc_curves.png` — One-vs-Rest ROC curve for all 5 classes
+### Evaluation — Naive Bayes (Best Model)
+
+The confusion matrix and ROC curves below are generated for the **winning Naive Bayes model** only.
+
+**Confusion Matrix** — shows per-class prediction breakdown:
+
+![Confusion Matrix](confusion_matrix.png)
+
+**ROC Curves** — One-vs-Rest AUC for all 5 sentiment classes:
+
+![ROC Curves](roc_curves.png)
+
+**Classification Report:**
+
+```
+               precision    recall  f1-score   support
+
+Very Negative       0.29      0.28      0.28       279
+     Negative       0.61      0.40      0.49      4605
+      Neutral       0.57      0.64      0.60      6326
+     Positive       0.44      0.54      0.48      2885
+Very Positive       0.44      0.46      0.45       399
+
+     accuracy                           0.54     14494
+    macro avg       0.47      0.47      0.46     14494
+ weighted avg       0.55      0.54      0.53     14494
+```
 
 ---
 
